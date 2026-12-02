@@ -861,6 +861,7 @@ void loop() {
   the_mesh.loop();
   sensors.loop();
   rtc_clock.tick();
+  board.loop();   // MeshCore > 1.17.1: board watchdog / housekeeping hook (no-op on most boards)
 
   // Apply a radio change requested from the portal. This runs on core 1, the
   // only task allowed to touch MeshCore, and goes through the same CLI path as

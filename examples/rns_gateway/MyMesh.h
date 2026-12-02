@@ -162,6 +162,9 @@ protected:
   ContactInfo* processAck(const uint8_t* data) override;
   void onContactPathUpdated(const ContactInfo& contact) override { }
   void onCommandDataRecv(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const char* text) override { }
+  // Pure virtual in BaseChatMesh since MeshCore > 1.17.1. The gateway takes no
+  // remote CLI commands; an empty reply sends nothing back.
+  void onCLICommandRecv(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const char* text, char* reply) override { }
   void onSignedMessageRecv(const ContactInfo& contact, mesh::Packet* pkt, uint32_t sender_timestamp, const uint8_t* sender_prefix, const char* text) override { }
   uint32_t calcFloodTimeoutMillisFor(uint32_t pkt_airtime_millis) const override;
   uint32_t calcDirectTimeoutMillisFor(uint32_t pkt_airtime_millis, uint8_t path_len) const override;

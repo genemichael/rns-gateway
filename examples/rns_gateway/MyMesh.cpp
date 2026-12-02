@@ -129,7 +129,9 @@ void MyMesh::begin(FILESYSTEM* fs) {
                 _prefs.tx_power_dbm, _prefs.node_name);
 
   radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain);
-  board.setLoRaFemLnaEnabled(_prefs.radio_fem_rxgain);
+  // MeshCore > 1.17.1: FEM LNA gain moved out of MainBoard into the board's
+  // own dynamic prefs (key "fem_rxgain"); boards without one get a no-op.
+  board.attachDynamicPrefs(_prefs.getCustom());
 
   board.setAdcMultiplier(_prefs.adc_multiplier);
 
