@@ -367,7 +367,7 @@ Sources read: [ratspeak/reticulum-rs](https://github.com/ratspeak/reticulum-rs) 
   - `BaseChatMesh` has a new pure virtual, `onCLICommandRecv`. Added an empty override in `examples/rns_gateway/MyMesh.h`.
   - `MainBoard::setLoRaFemLnaEnabled` is gone. Upstream roles now call `board.attachDynamicPrefs(_prefs.getCustom())`. Same change in `examples/rns_gateway/MyMesh.cpp`.
   - Upstream role loops now call `board.loop()`. Added to `examples/rns_gateway/main.cpp`. It is a no-op on both gateway boards today.
-- Firmware compile after the merge: NOT_EXECUTED. This container cannot reach the PlatformIO registry. Run on the Mac: `pio run -e heltec_v4_rns_gateway_stationary` and `pio run -e tbeam_supreme_rns_gateway_stationary`.
+- Firmware compile after the merge: reported by Gene from the Mac on 2026-12-03. `heltec_v4_rns_gateway_stationary` SUCCESS and `tbeam_supreme_rns_gateway_stationary` SUCCESS. Not seen by me. The other envs were not built. Running the merged firmware on a board: NOT_EXECUTED.
 - [GUESS] The FEM receive gain setting now comes from a new key, `fem_rxgain`, in MeshCore's custom prefs. A gateway that had it set the old way may come up with it off. Check the boot log after the first flash.
 - [SRC] Upstream changes that matter to the new role: T096 board code changed (48 lines), the nRF52 BLE helper changed (8 lines), `NRF52_POWER_MANAGEMENT` was removed from the T096 flags, and the nRF52 toolchain is now pinned.
 
@@ -379,3 +379,39 @@ Sources read: [ratspeak/reticulum-rs](https://github.com/ratspeak/reticulum-rs) 
 - [ND] `rnodeconf`, the RNode setup tool. I did not read it in this session. From memory, not verified: it reads the EEPROM, checks the checksum and a signature, and reports a device without them as unprovisioned or unverified. It is a setup tool, not needed to use the device.
 - The device must ignore EEPROM writes and firmware update commands, so a setup tool cannot damage its settings.
 - Choice for later: an unlocked image (honest, Ratspeak shows "unprovisioned"), or a locked image with a product and model code (looks like a real RNode, and Ratspeak then enforces that model's frequency and power limits). I recommend unlocked. A valid signature is not possible and not needed.
+
+## 11. First build step: host code
+
+Written, host only. No board, no flash.
+
+| File | What |
+|---|---|
+| `examples/meshcore_rnode/RNodeKiss.h/.cpp` | RNode command layer. KISS parser, command table from section 2 plus `ROM_READ`, echo store. |
+| `examples/meshcore_rnode/SizePolicy.h/.cpp` | The size policy of section 5, with your numbers. |
+| `test/host/test_rnode_kiss.cpp`, `test/host/test_size_policy.cpp` | Unit tests. |
+| `test/host/sha256_host.h` | SHA-256 for host tests only. |
+| `test/host/rnode_kiss_stdio.cpp`, `test/host/rnode_accept_test.py` | Acceptance test against real Python Reticulum. |
+| `scripts/run_rnode_host_tests.sh`, `scripts/run_rnode_accept_test.sh` | Runners. |
+
+- [RUN] `scripts/run_rnode_host_tests.sh`: both unit test programs pass. Linux host.
+- [RUN] `scripts/run_rnode_accept_test.sh`: the real `RNodeInterface` of Python Reticulum 1.6.2 detected the code, accepted firmware version 1.52, validated the radio settings and came online. Over a virtual serial port, with packets looped back.
+- [RUN] In that test a 300 byte opportunistic packet and a 450 byte link message came back intact. A resource advertisement and a resource part were dropped.
+- [RUN] Link ids are checked against values produced by Reticulum 1.6.2 itself, for one address, two addresses, and with and without the link MTU bytes.
+- NOT_EXECUTED: on the Mac, over Bluetooth, against Columba, Sideband or Ratspeak, on any board. Ratspeak's startup is covered only by a unit test written from its source.
+- [GUESS] Firmware version is reported as 1.52, the lowest the hosts accept. No host read so far needs more.
+
+Choices made while writing, for you to overrule:
+
+- Data from the app is dropped while the app has the "radio" off, as a real RNode would.
+- Path requests: one per queried destination per minute, the gateway's number. You did not set one.
+- The link table holds 16 links. The oldest is evicted.
+- The test override turns off the announce and path request limits only. The resource block and the link budget stay on.
+- An inbound packet with the IFAC bit is not handed to the app.
+- The hourly air budget is left to the tunnel engine, which is not written yet.
+
+### Gateway bug found on the way. Fix started by Gene as a separate task on 2026-12-03, not part of this commit.
+
+- [RUN] `MeshCoreTunnel::link_id_preimage` in the gateway codec does not remove the three link MTU bytes that current Reticulum appends to a link request. Reticulum removes them before hashing ([Link.py](https://github.com/markqvist/Reticulum/blob/master/RNS/Link.py), `link_id_from_lr_packet`).
+- [RUN] For the same request, the gateway code gives `a04bacbb...` and Reticulum 1.6.2 gives `c4574ed8...`. Without the three bytes both agree.
+- [SRC] The gateway uses that id in two places in `MeshCoreInterface.cpp`: to pre-bind the link for unicast routing, and to register the link with PropPolicy.
+- [GUESS] Effect: for links opened by current Reticulum clients, link packets are not routed unicast, and on the prop-only builds the link's data is dropped. [ND] on real gateways. The new SizePolicy has its own correct function and does not use the gateway's.
