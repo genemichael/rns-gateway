@@ -291,10 +291,19 @@ static void test_path_request_limit() {
         for (int i = 0; i < 16; ++i) p.push_back((uint8_t)i);   // request tag
         return p;
     };
+    // A burst of three for one target, as an app retrying a lost answer sends.
     CHECK(out_ok(s, req(1), 0), "first path request passes");
-    CHECK(out_why(s, req(1), 30000) == SizePolicy::WHY_PATH_REQ, "same target inside a minute dropped");
-    CHECK(out_ok(s, req(2), 30000), "another target passes");
-    CHECK(out_ok(s, req(1), 60000), "same target after a minute passes");
+    CHECK(out_ok(s, req(1), 7000), "retry after 7 s passes");
+    CHECK(out_ok(s, req(1), 14000), "second retry passes");
+    CHECK(out_why(s, req(1), 21000) == SizePolicy::WHY_PATH_REQ, "fourth inside the minute dropped");
+    CHECK(out_ok(s, req(2), 21000), "another target has its own allowance");
+    // Then one per minute.
+    CHECK(out_ok(s, req(1), 60000), "one more a minute after the burst began");
+    CHECK(out_why(s, req(1), 61000) == SizePolicy::WHY_PATH_REQ, "and only one");
+    CHECK(out_ok(s, req(1), 120000), "one per minute sustained");
+    // A quiet target gets its full burst back, and no more than that.
+    for (int i = 0; i < 3; ++i) CHECK(out_ok(s, req(1), 1000000 + (uint32_t)i), "burst restored after quiet");
+    CHECK(out_why(s, req(1), 1000010) == SizePolicy::WHY_PATH_REQ, "burst is capped at three");
 }
 
 static void test_path_response_bypass() {

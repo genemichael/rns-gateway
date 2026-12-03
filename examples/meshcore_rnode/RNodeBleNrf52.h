@@ -31,6 +31,13 @@ public:
   void startAdvertising();
   void loop();                       // pumps queued bytes out
 
+  // Whether a phone that is not bonded yet may pair now. Always true on
+  // devices that show a fresh passkey. Devices with a fixed passkey open
+  // this only for a short time after a button press. Phones that are
+  // already bonded reconnect regardless.
+  void setPairingAllowed(bool allowed) { _pairing_allowed = allowed; }
+  bool pairingAllowed() const { return _pairing_allowed; }
+
   // True once the link is encrypted with a bonded, passkey-authenticated peer.
   bool connected() const { return _secured; }
   // True once after each disconnect.
@@ -57,6 +64,7 @@ private:
   volatile uint16_t _conn_handle = BLE_CONN_HANDLE_INVALID;
   volatile bool _secured = false;
   volatile bool _disconnected = false;
+  volatile bool _pairing_allowed = true;
 
   uint8_t  _tx[TX_RING_BYTES];
   size_t   _tx_head = 0, _tx_count = 0;

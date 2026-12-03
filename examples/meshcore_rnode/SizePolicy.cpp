@@ -179,6 +179,45 @@ bool SizePolicy::dest_gate(std::vector<DestEntry>& table, const uint8_t* dest,
     return true;
 }
 
+// Token bucket per queried destination: path_req_burst tokens, one back per
+// path_req_per_dest_ms.
+bool SizePolicy::path_req_gate(const uint8_t* target, uint32_t now_ms) {
+    const uint8_t cap = _cfg.path_req_burst ? _cfg.path_req_burst : 1;
+    const uint32_t interval = _cfg.path_req_per_dest_ms;
+    if (interval == 0) return true;
+
+    BucketEntry* e = nullptr;
+    for (auto& b : _path_req_dests)
+        if (std::memcmp(b.dest, target, RNS_ADDR_LEN) == 0) { e = &b; break; }
+    if (e == nullptr) {
+        if (_path_req_dests.size() >= MAX_DESTS) {
+            size_t oldest = 0;
+            for (size_t i = 1; i < _path_req_dests.size(); ++i)
+                if ((uint32_t)(now_ms - _path_req_dests[i].used_ms) >
+                    (uint32_t)(now_ms - _path_req_dests[oldest].used_ms)) oldest = i;
+            _path_req_dests.erase(_path_req_dests.begin() + (long)oldest);
+        }
+        BucketEntry n;
+        std::memcpy(n.dest, target, RNS_ADDR_LEN);
+        n.tokens = cap;
+        n.refill_ms = now_ms;
+        n.used_ms = now_ms;
+        _path_req_dests.push_back(n);
+        e = &_path_req_dests.back();
+    }
+
+    const uint32_t gained = (uint32_t)(now_ms - e->refill_ms) / interval;
+    if (gained > 0) {
+        if (gained >= cap || e->tokens + gained >= cap) { e->tokens = cap; e->refill_ms = now_ms; }
+        else { e->tokens = (uint8_t)(e->tokens + gained); e->refill_ms += gained * interval; }
+    }
+    if (e->tokens == 0) return false;
+    if (e->tokens == cap) e->refill_ms = now_ms;     // the refill clock starts when the bucket leaves full
+    e->tokens--;
+    e->used_ms = now_ms;
+    return true;
+}
+
 // ── the gates ───────────────────────────────────────────────────────────────
 
 SizePolicy::Decision SizePolicy::check_outgoing(const uint8_t* data, size_t len,
@@ -238,7 +277,7 @@ SizePolicy::Decision SizePolicy::check_outgoing(const uint8_t* data, size_t len,
         uint8_t target[RNS_ADDR_LEN];
         if (!_cfg.rate_limits_off &&
             extract_path_request_target(data, len, target) &&
-            !dest_gate(_path_req_dests, target, now_ms, _cfg.path_req_per_dest_ms))
+            !path_req_gate(target, now_ms))
             return drop(WHY_PATH_REQ);
         return allow();
     }

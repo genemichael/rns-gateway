@@ -8,9 +8,14 @@ Design, sources and test results: [SCOPING.md](SCOPING.md).
 
 ## Status
 
-Board code for the Heltec T096 is written. It has been compiled by nobody yet
-and has run on no board. Treat every line of it as NOT_EXECUTED until a build
-and a bench test say otherwise.
+As of 2026-12-03, all as reported by Gene from the bench, not seen by the author of this code:
+
+- Heltec T096: built, flashed, paired from RatSpeak and Columba on iOS. It heard
+  gateways and carried messages in both directions.
+- Heltec V4: built and flashed. Not yet tested on air.
+- Seeed T1000-E: env written. Not compiled, not flashed. NOT_EXECUTED.
+
+Open problems are listed in [SCOPING.md](SCOPING.md), section 14.
 
 ## Host tests (no hardware)
 
@@ -54,6 +59,18 @@ ESP32 Bluedroid stack (`RNodeBleEsp32.cpp`); it builds, and has not yet run
 on a board.
 
     pio run -e Heltec_v4_meshcore_rnode_local -t upload
+
+## Build for the Seeed T1000-E
+
+    pio run -e t1000e_meshcore_rnode
+
+Add the channel in `platformio.local.ini` the same way, extending
+`env:t1000e_meshcore_rnode`. The T1000-E has no display, so:
+
+- The Bluetooth passkey is fixed: `123456`.
+- A new phone can pair only for 60 seconds after the button is pressed. The
+  green LED blinks while pairing is open.
+- A phone that has paired once reconnects at any time.
 
 ## Using it
 

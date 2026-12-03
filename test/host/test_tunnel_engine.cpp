@@ -453,6 +453,54 @@ static void test_reply_routes_are_prebound() {
     CHECK(u.la.sent.size() == 1 && u.la.sent[0].direct, "delivery proof goes unicast to the sender");
 }
 
+// Two-address packet: [flags|0x40][hops][transport id:16][dest:16][context][payload]
+static Bytes pkt2(uint8_t ptype, uint8_t dtype, uint8_t transport_seed, uint8_t dest_seed, size_t total_len) {
+    Bytes p;
+    p.push_back((uint8_t)(0x40 | 0x10 | (ptype & 3) | ((dtype & 3) << 2)));
+    p.push_back(1);
+    for (int i = 0; i < 16; ++i) p.push_back((uint8_t)(transport_seed + i));
+    for (int i = 0; i < 16; ++i) p.push_back((uint8_t)(dest_seed + i));
+    p.push_back(0);
+    while (p.size() < total_len) p.push_back((uint8_t)(p.size() * 5 + dest_seed));
+    return p;
+}
+
+static void test_route_by_transport_node() {
+    // A gateway relays an announce for one destination. The app later sends
+    // to a DIFFERENT destination through that same gateway, from a path it
+    // had cached. No announce for it has crossed the tunnel, but the packet
+    // names the gateway's transport id, and that is enough to go unicast.
+    Pair t;
+    Bytes ann = pkt2(RNS_PTYPE_ANNOUNCE, RNS_DTYPE_SINGLE, 0xC0, 0x30, 180);
+    for (size_t off = 0, i = 0; off < ann.size(); off += 96, ++i) {
+        size_t n = (ann.size() - off < 96) ? ann.size() - off : 96;
+        t.a.on_channel_text(("NodeB: " + encode_channel_fragment((uint8_t)i, 900, 2, ann.data() + off, n)).c_str(), 12000);
+    }
+    Bytes got;
+    CHECK(t.a.pop_received(got) && got == ann, "relayed announce delivered");
+    CHECK(t.a.route_count() == 2, "both the destination and the transport node are learned");
+
+    Bytes far = pkt2(RNS_PTYPE_DATA, RNS_DTYPE_SINGLE, 0xC0, 0x90, 200);      // unknown destination, known transport
+    t.a.send_packet(far.data(), far.size(), 12000);
+    run(t.a, t.la, 12000, 12100);
+    CHECK(t.la.sent.size() == 1 && t.la.sent[0].direct && t.la.sent[0].key == rawkey(0x81),
+          "packet for an unknown destination goes unicast to its transport node's peer");
+
+    // Unknown destination and no transport node named: still the channel.
+    Pair u;
+    Bytes plain = pkt(RNS_PTYPE_DATA, RNS_DTYPE_SINGLE, 0x90, 0, 60);
+    u.a.send_packet(plain.data(), plain.size(), 12000);
+    run(u.a, u.la, 12000, 12100);
+    CHECK(u.la.sent.size() == 1 && !u.la.sent[0].direct, "no route and no transport node: channel");
+
+    // Unknown transport node: channel too.
+    Bytes other = pkt2(RNS_PTYPE_DATA, RNS_DTYPE_SINGLE, 0xD0, 0x90, 60);
+    Pair v;
+    v.a.send_packet(other.data(), other.size(), 12000);
+    run(v.a, v.la, 12000, 12100);
+    CHECK(v.la.sent.size() == 1 && !v.la.sent[0].direct, "unknown transport node: channel");
+}
+
 static void test_mixed_direct_and_channel_join() {
     // A peer's packet arrives partly unicast and partly by channel fallback.
     Pair t;
@@ -552,6 +600,7 @@ int main() {
     test_direct_routing_with_ack();
     test_direct_retry_and_fallback();
     test_reply_routes_are_prebound();
+    test_route_by_transport_node();
     test_mixed_direct_and_channel_join();
     test_send_limits();
     test_air_budget();

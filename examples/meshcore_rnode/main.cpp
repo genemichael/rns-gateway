@@ -64,6 +64,17 @@ using namespace MeshCoreRNode;
   #define RNODE_TEST_NO_RATE_LIMITS 0
 #endif
 
+// Devices without a display cannot show a passkey. Their env sets a fixed
+// one (RNODE_BLE_FIXED_PIN) that is printed in the package. A fixed passkey
+// is known to everyone, so new phones may pair only for RNODE_PAIR_WINDOW_S
+// seconds after the user button is pressed. Bonded phones always reconnect.
+#ifndef RNODE_PAIR_WINDOW_S
+  #define RNODE_PAIR_WINDOW_S 60
+#endif
+#ifndef USER_BTN_PRESSED
+  #define USER_BTN_PRESSED LOW
+#endif
+
 /* ------------------------------------------------------------------------------------ */
 
 // The board keeps its LoRa front-end LNA setting in a key/value store that
@@ -224,8 +235,15 @@ void setup() {
   snprintf(ble_name, sizeof(ble_name), "RNode MC%02X%02X", pk[PUB_KEY_SIZE - 2], pk[PUB_KEY_SIZE - 1]);
   // A fresh six digit passkey every boot, shown on the display. A phone that
   // has bonded once reconnects without it.
+#ifdef RNODE_BLE_FIXED_PIN
+  ble_passkey = (uint32_t)RNODE_BLE_FIXED_PIN;
+#else
   ble_passkey = 100000UL + (random32() % 900000UL);
+#endif
   ble.begin(ble_name, ble_passkey);
+#if defined(RNODE_BLE_FIXED_PIN) && defined(NRF52_PLATFORM)
+  ble.setPairingAllowed(false);              // opens on a button press, see loop()
+#endif
   ble.startAdvertising();
 
   Serial.printf("[rnode] %s  mesh name '%s'  tunnel %s  flood %d  payload %d%s\n",
@@ -278,6 +296,22 @@ void loop() {
   uint32_t now = millis();
 
   if (ble.takeDisconnect()) kiss.reset();    // the next app starts from a clean handshake
+
+#if defined(RNODE_BLE_FIXED_PIN) && defined(NRF52_PLATFORM) && defined(PIN_USER_BTN) && !defined(DISPLAY_CLASS)
+  // Pairing window for fixed-passkey devices. The status LED blinks while it is open.
+  static uint32_t pair_until_ms = 0;
+  if (digitalRead(PIN_USER_BTN) == USER_BTN_PRESSED) {
+    pair_until_ms = now + (uint32_t)RNODE_PAIR_WINDOW_S * 1000UL;
+    if (pair_until_ms == 0) pair_until_ms = 1;
+    ble.setPairingAllowed(true);
+  } else if (pair_until_ms != 0 && (int32_t)(now - pair_until_ms) >= 0) {
+    pair_until_ms = 0;
+    ble.setPairingAllowed(false);
+  }
+  #ifdef PIN_STATUS_LED
+  digitalWrite(PIN_STATUS_LED, (pair_until_ms != 0 && ((now / 250) & 1)) ? HIGH : LOW);
+  #endif
+#endif
   from_app(now);
   engine->loop(now);
   to_app(now);

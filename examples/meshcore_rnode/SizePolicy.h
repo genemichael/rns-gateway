@@ -76,7 +76,13 @@ public:
         uint32_t announce_per_dest_ms = 300000;    // five minutes
         uint8_t  announce_per_hour    = 4;
 
-        // Path requests: one per queried destination per interval.
+        // Path requests, per queried destination: a burst of this many may
+        // go at once, then one more per interval. The answer to a path
+        // request is several fragments and losing one loses the answer; the
+        // app then asks again within seconds. A flat one-per-minute rule
+        // turned one lost fragment into a minute with no route (seen on the
+        // bench 2026-12-03, and on the gateways before that).
+        uint8_t  path_req_burst       = 3;
         uint32_t path_req_per_dest_ms = 60000;
 
         // A path request heard from the mesh for one of the app's
@@ -161,6 +167,12 @@ private:
         uint8_t  dest[RNS_ADDR_LEN];
         uint32_t last_ms;
     };
+    struct BucketEntry {
+        uint8_t  dest[RNS_ADDR_LEN];
+        uint8_t  tokens;
+        uint32_t refill_ms;          // when the bucket last gained (or was full)
+        uint32_t used_ms;            // last time a token was taken, for eviction
+    };
 
     Decision allow() { return Decision{ALLOW, WHY_OK}; }
     Decision drop(Reason r);
@@ -172,6 +184,8 @@ private:
     void       link_charge(LinkEntry& e, uint32_t now_ms, uint32_t bytes);
     void       register_request(const uint8_t* data, size_t len);
 
+    bool path_req_gate(const uint8_t* target, uint32_t now_ms);
+
     // true = allowed now (and recorded); false = too soon.
     static bool dest_gate(std::vector<DestEntry>& table, const uint8_t* dest,
                           uint32_t now_ms, uint32_t interval_ms);
@@ -182,7 +196,7 @@ private:
     std::vector<LinkEntry> _links;
     uint32_t               _link_seq = 0;
     std::vector<DestEntry> _announce_dests;
-    std::vector<DestEntry> _path_req_dests;
+    std::vector<BucketEntry> _path_req_dests;
     std::vector<DestEntry> _path_resp_pending;     // targets of path requests heard, with time heard
     std::vector<uint32_t>  _announce_times;        // within the last hour
 

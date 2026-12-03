@@ -459,7 +459,7 @@ Still to write for a first firmware: the mesh role (`BaseChatMesh` subclass that
 
 ## 13. Third build step: board code for the T096
 
-Written. Compiled by nobody. Run on no board. Every line of it is NOT_EXECUTED.
+Written without a compiler. Since then: compiled in a cloud worker session at `22f157b` (flash 393,768 bytes, RAM 33,988 bytes static), then built, flashed and used on a T096 by Gene. Both as reported to me, not seen by me. See section 14.
 
 | File | What |
 |---|---|
@@ -483,3 +483,44 @@ Choices made, for you to overrule:
 - The LoRa front-end LNA is on. No prefs file, no CLI.
 - The display stays on. The button toggles it.
 - Not done yet: the 60 s pairing window and fixed passkey for screenless devices, Bluetooth firmware update, the ESP32 (V4) Bluetooth stream.
+
+## 14. First bench results and the changes they led to (2026-12-03)
+
+Reported by Gene and by his local session. I saw none of it myself.
+
+- T096: flashed, paired from RatSpeak and Columba on iOS, apps stay online. It heard gateways. Messages crossed in both directions. Slow.
+- Columba on iOS did not list the T096 until RatSpeak had paired it once. Cause not proven.
+- V4: a Bluetooth layer for ESP32 was written in the local session (`RNodeBleEsp32`), built and flashed. Not tested on air when reported.
+- Observed: all messages seemed to go on the channel, none unicast. And path requests seemed not to get out.
+
+Three changes followed. All host tested, none run on a board yet.
+
+### Unicast: route by transport node
+
+- [SRC] The engine sent a packet unicast only when it had a route for the packet's destination. It learned such a route only from a packet for that destination arriving from a peer, in practice an announce, since boot. Routes are not saved.
+- [GUESS] So when the app already knew a path from before the device booted, no announce crossed the tunnel, no route existed, and everything went on the channel. This fits what was seen. Not confirmed on the board.
+- Change: a packet relayed by a gateway carries the gateway's Reticulum transport id in its first address. The engine now remembers which MeshCore peer that transport id belongs to. A packet the app addresses through that transport node goes unicast to that peer, even when the destination itself was never announced over the tunnel.
+- [RUN] Unit test `test_route_by_transport_node`.
+- Limit: this needs one relayed packet from the gateway since boot. Between two RNode devices with no gateway in the path, only an announce teaches the route, as before.
+
+### Path requests: a burst of three, then one per minute
+
+- [SRC] The policy allowed one path request per queried destination per minute, flat. The gateway does not: it lets a burst through first. Its own comment explains why: the answer is several fragments, losing one loses the answer, and the app asks again within seconds.
+- [GUESS] That flat rule is why path requests "did not get out": the retries were dropped. The device log line would be `path request too soon`.
+- Change: per queried destination, three may go at once, then one more per minute.
+- [RUN] Unit test `test_path_request_limit`.
+- [ND] Whether this is the whole cause. The hourly air budget also sheds path requests above 80%, and the announce cap of four per hour limits the answers an app can give.
+
+### T1000-E and the fixed passkey
+
+- [SRC] `variants/t1000-e`: nRF52840, LR1110 radio, no display, one button, one LED. Same flash and RAM as the T096.
+- New env `t1000e_meshcore_rnode`. Passkey fixed at 123456. New phones can pair only for 60 s after a button press; the LED blinks meanwhile. Bonded phones reconnect at any time.
+- [SRC] The Bluetooth stack gives no way to refuse a pairing up front with a fixed passkey, so a bond made while pairing is closed is removed and the link dropped. Real RNode firmware treats its own pairing rule the same way.
+- NOT_EXECUTED: not compiled, not flashed. The pairing window in particular needs a bench test with a phone that has never paired.
+- The window exists only in the nRF52 Bluetooth layer. The ESP32 layer does not have it.
+
+### Review notes on the ESP32 Bluetooth layer, from reading only
+
+1. [GUESS] After the V4 reboots, a bonded phone may not switch notifications on again, and the send loop waits for that switch. The device would then stay silent. Test: pair, power-cycle the V4, reconnect without pairing again.
+2. [GUESS] Under load, notifications queued before congestion is reported can be dropped lower down, which tears the byte stream. Safer: wait for the stack's confirm event before sending the next one.
+3. A small race when a new phone connects before the main loop has handled the last disconnect.

@@ -35,17 +35,28 @@ void RNodeBle::onDisconnect(uint16_t conn_handle, uint8_t reason) {
 
 void RNodeBle::onSecured(uint16_t conn_handle) {
   if (!s_instance || s_instance->_conn_handle != conn_handle) return;
+  // While pairing is closed only a phone with a stored bond may use the link.
+  BLEConnection* conn = Bluefruit.Connection(conn_handle);
+  if (!s_instance->_pairing_allowed && (conn == nullptr || !conn->bonded())) return;
   s_instance->_secured = true;
 }
 
 bool RNodeBle::onPairingPasskey(uint16_t conn_handle, uint8_t const passkey[6], bool match_request) {
   (void)conn_handle; (void)passkey; (void)match_request;
-  return true;
+  return s_instance != nullptr && s_instance->_pairing_allowed;
 }
 
 void RNodeBle::onPairingComplete(uint16_t conn_handle, uint8_t auth_status) {
-  if (auth_status == BLE_GAP_SEC_STATUS_SUCCESS) return;
-  // Wrong passkey or aborted pairing: do not leave the link up.
+  if (auth_status == BLE_GAP_SEC_STATUS_SUCCESS) {
+    if (s_instance == nullptr || s_instance->_pairing_allowed) return;
+    // A new bond was made while pairing is closed. The stack offers no way
+    // to refuse it up front, so undo it: forget the key and drop the link.
+    // (RNode_Firmware handles its own pairing rule the same way.)
+    BLEConnection* conn = Bluefruit.Connection(conn_handle);
+    if (conn != nullptr) conn->removeBondKey();
+    s_instance->_secured = false;
+  }
+  // Wrong passkey, aborted pairing, or pairing while closed: do not leave the link up.
   sd_ble_gap_disconnect(conn_handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
 }
 

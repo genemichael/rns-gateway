@@ -230,11 +230,14 @@ TunnelEngine::SendResult TunnelEngine::send_packet(const uint8_t* data, size_t l
     std::memset(target, 0, sizeof(target));
     if (!discovery && _cfg.allow_direct) {
         uint8_t tok[RNS_DST_LEN];
-        if (extract_rns_token(data, len, tok)) {
-            const Route* r = find_route(tok);
-            Peer* p = r ? peer_by_id(r->peer_id) : nullptr;
-            if (p) { mode = TX_DIRECT; std::memcpy(target, p->key, MC_PUBKEY_LEN); }
-        }
+        const Route* r = nullptr;
+        if (extract_rns_token(data, len, tok)) r = find_route(tok);
+        // No route for the destination itself, but the app addressed the
+        // packet to a transport node (two-address header): send it to the
+        // MeshCore peer that transport node was last heard through.
+        if (r == nullptr && (data[0] & 0x40) && len >= 2 + RNS_DST_LEN) r = find_route(data + 2);
+        Peer* p = r ? peer_by_id(r->peer_id) : nullptr;
+        if (p) { mode = TX_DIRECT; std::memcpy(target, p->key, MC_PUBKEY_LEN); }
     }
 
     const uint32_t id = _pkt_id++;
@@ -532,6 +535,13 @@ void TunnelEngine::learn(const std::vector<uint8_t>& full, const std::string& se
     // a proof, the link or packet it answers. Either way, replies go to pid.
     uint8_t tok[RNS_DST_LEN];
     if (extract_rns_token(full.data(), full.size(), tok)) set_route(tok, pid);
+
+    // A two-address header names the Reticulum transport node that relayed
+    // the packet (a gateway). Remember which MeshCore peer that is: the app
+    // addresses packets for far destinations to that transport node, often
+    // from a path it cached long before this device booted, so no announce
+    // for the destination itself may ever cross the tunnel again.
+    if ((full[0] & 0x40) && full.size() >= 2 + RNS_DST_LEN) set_route(full.data() + 2, pid);
 
     const uint8_t ptype = full[0] & 0x03;
     const uint8_t dtype = (full[0] >> 2) & 0x03;
