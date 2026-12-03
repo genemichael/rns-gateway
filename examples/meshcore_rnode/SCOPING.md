@@ -535,3 +535,13 @@ Three changes followed. All host tested, none run on a board yet.
 - `halt()` now prints `HALTED` every 5 s and blinks the status LED fast, so a stopped device no longer looks switched off.
 - NOT_EXECUTED: the pairing window with a phone.
 
+### V4 bench test of the unicast and path request changes (2026-12-03)
+
+The T096 could not be found, so the V4 took its place. Board: Heltec V4, `RNode MC8A67`, mesh name `MCR-8a67`, built from 6ba4ebe1. (A second V4 was flashed with the same build by mistake and is now `RNode MCDA4A`; Gene keeps it as is.)
+
+- [RUN] Bonded reconnect after a reboot: the flash reboot was enough. Columba on iOS came back online 34 s after boot with no PIN. Review note 1 on the ESP32 layer (bonded phone does not switch notifications on again) did not happen here.
+- [RUN] Unicast: one message to a contact behind a gateway. Status went from `direct=0` to `direct=2` (two fragments acknowledged by the peer), `fallback=0`, `peers=1`, `routes=9`. Columba showed the message delivered. The [GUESS] that everything went on the channel because no route existed is confirmed in practice: with the transport-node route, packets go unicast.
+- [RUN] Path requests: Columba repeats a path request every 7–8 s. After the burst of three, the policy drops the repeats: 18 drops in the first 150 s (`path request too soon`). Working as designed, but most of the app's retries are refused. Open question whether one per minute is too slow for a first lookup.
+- [RUN] Queue depth 6–9 for the first two minutes after connecting, draining to 2. That is where "slow" comes from: the app's start-up traffic (announces, path requests) queued behind the airtime pacing.
+- NOT_EXECUTED: a power cycle on battery (the reboot tested was a reset over USB); notification congestion under a burst (review note 2).
+
