@@ -200,28 +200,68 @@ static void test_extract_token() {
     CHECK(!MeshCoreTunnel::extract_rns_token(dbl, 20, tok), "double short rejected");
 }
 
+// Golden LINK_REQUEST: dest 0x10..0x1F, context 0x00, key byte i = (i*3+1)&0xFF.
+// Reticulum 1.6.2 Link.link_id_from_lr_packet gives
+// c4574ed80edaa528e634cc419335e114 for every form built here (single or
+// two-address header, with or without the signalling bytes 20 01 F4). That id
+// is SHA-256(golden_lr_preimage())[:16]; no SHA-256 on the host side, so the
+// tests compare the preimage bytes.
+static std::vector<uint8_t> golden_lr(bool two_addr, bool signalling) {
+    std::vector<uint8_t> p;
+    p.push_back(two_addr ? 0x52 : 0x02);
+    p.push_back(two_addr ? 0x03 : 0x00);
+    if (two_addr) for (int i = 0; i < 16; ++i) p.push_back((uint8_t)(0xA0 + i));
+    for (int i = 0; i < 16; ++i) p.push_back((uint8_t)(0x10 + i));
+    p.push_back(0x00);
+    for (int i = 0; i < 64; ++i) p.push_back((uint8_t)((i * 3 + 1) & 0xFF));
+    if (signalling) { p.push_back(0x20); p.push_back(0x01); p.push_back(0xF4); }
+    return p;
+}
+
+static std::vector<uint8_t> golden_lr_preimage() {
+    std::vector<uint8_t> e;
+    e.push_back(0x02);
+    for (int i = 0; i < 16; ++i) e.push_back((uint8_t)(0x10 + i));
+    e.push_back(0x00);
+    for (int i = 0; i < 64; ++i) e.push_back((uint8_t)((i * 3 + 1) & 0xFF));
+    return e;
+}
+
 static void test_link_id_preimage() {
     std::vector<uint8_t> pre;
+    const std::vector<uint8_t> want = golden_lr_preimage();   // 82 bytes
 
-    // LINK_REQ, single header: byte0 = 0x02. preimage = [0x02] + data[2:].
-    uint8_t lr[20] = {0x02, 0x00};
-    for (int i = 0; i < 16; ++i) lr[2 + i] = (uint8_t)(0x40 + i);
-    lr[18] = 0xAB; lr[19] = 0xCD;   // trailing payload
-    CHECK(MeshCoreTunnel::link_id_preimage(lr, sizeof(lr), pre), "LR preimage ok");
-    CHECK(pre.size() == 1 + (sizeof(lr) - 2), "preimage length");
-    CHECK(pre[0] == 0x02, "preimage[0] = flags & 0x0F");
-    CHECK(std::memcmp(pre.data() + 1, lr + 2, sizeof(lr) - 2) == 0, "preimage tail");
+    auto lr = golden_lr(false, false);
+    CHECK(MeshCoreTunnel::link_id_preimage(lr.data(), lr.size(), pre), "LR preimage ok");
+    CHECK(pre == want, "LR preimage = flags nibble + dest + context + 64 keys");
 
-    // Two-header LINK_REQ: byte0 = 0x42. start=18.
-    uint8_t lr2[36] = {0x42, 0x00};
-    for (int i = 0; i < 34; ++i) lr2[2 + i] = (uint8_t)i;
-    CHECK(MeshCoreTunnel::link_id_preimage(lr2, sizeof(lr2), pre), "LR2 preimage ok");
-    CHECK(pre[0] == 0x02, "LR2 flags low nibble");
-    CHECK(pre.size() == 1 + (sizeof(lr2) - 18), "LR2 preimage length");
+    // Link-MTU signalling bytes after the keys are NOT part of the link id.
+    auto lr_sig = golden_lr(false, true);
+    CHECK(MeshCoreTunnel::link_id_preimage(lr_sig.data(), lr_sig.size(), pre),
+          "LR+signalling preimage ok");
+    CHECK(pre == want, "signalling bytes dropped from preimage");
+
+    // Two-address header: transport id and hops excluded, flags masked.
+    auto lr2 = golden_lr(true, false);
+    CHECK(MeshCoreTunnel::link_id_preimage(lr2.data(), lr2.size(), pre), "LR2 preimage ok");
+    CHECK(pre == want, "two-address preimage identical");
+    auto lr2_sig = golden_lr(true, true);
+    CHECK(MeshCoreTunnel::link_id_preimage(lr2_sig.data(), lr2_sig.size(), pre),
+          "LR2+signalling preimage ok");
+    CHECK(pre == want, "two-address signalling bytes dropped");
+
+    // Fewer than 64 data bytes → rejected, output left empty.
+    CHECK(!MeshCoreTunnel::link_id_preimage(lr.data(), lr.size() - 1, pre), "63 key bytes rejected");
+    CHECK(pre.empty(), "rejected LR leaves no preimage");
+    CHECK(!MeshCoreTunnel::link_id_preimage(lr2.data(), lr2.size() - 1, pre),
+          "two-address 63 key bytes rejected");
+    uint8_t runt[20] = {0x02, 0x00};
+    CHECK(!MeshCoreTunnel::link_id_preimage(runt, sizeof(runt), pre), "runt LR rejected");
 
     // Not a LINK_REQ → false.
-    uint8_t data[20] = {0x00};
-    CHECK(!MeshCoreTunnel::link_id_preimage(data, sizeof(data), pre), "DATA not LR");
+    auto data = golden_lr(false, true);
+    data[0] = 0x00;
+    CHECK(!MeshCoreTunnel::link_id_preimage(data.data(), data.size(), pre), "DATA not LR");
 }
 
 static void test_is_broadcast() {
@@ -274,14 +314,19 @@ static void test_extract_path_request_target() {
 }
 
 static void test_packet_hash_preimage() {
-    // For a LINK_REQ the packet-hash preimage IS the link_id preimage.
-    uint8_t lr[40];
-    std::memset(lr, 0x5A, sizeof(lr));
-    lr[0] = 0x02;   // LINK_REQ, single header
+    // For a LINK_REQ with exactly 64 data bytes the packet-hash preimage IS
+    // the link_id preimage; with trailing signalling bytes the packet hash
+    // keeps them and the link id does not.
+    auto lr = golden_lr(false, false);
     std::vector<uint8_t> a, b;
-    CHECK(MeshCoreTunnel::packet_hash_preimage(lr, sizeof(lr), a), "generic parses LR");
-    CHECK(MeshCoreTunnel::link_id_preimage(lr, sizeof(lr), b), "link parses LR");
-    CHECK(a == b, "identical preimage for LINK_REQ");
+    CHECK(MeshCoreTunnel::packet_hash_preimage(lr.data(), lr.size(), a), "generic parses LR");
+    CHECK(MeshCoreTunnel::link_id_preimage(lr.data(), lr.size(), b), "link parses LR");
+    CHECK(a == b, "identical preimage for bare LINK_REQ");
+    auto lr_sig = golden_lr(false, true);
+    CHECK(MeshCoreTunnel::packet_hash_preimage(lr_sig.data(), lr_sig.size(), a),
+          "generic parses LR+signalling");
+    CHECK(a.size() == b.size() + 3, "packet hash keeps the signalling bytes");
+    CHECK(std::memcmp(a.data(), b.data(), b.size()) == 0, "link preimage is its prefix");
 
     // DATA packets parse with the generic form (the proof-prebind case)...
     uint8_t d[40];

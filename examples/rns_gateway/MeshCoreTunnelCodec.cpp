@@ -232,7 +232,16 @@ bool link_id_preimage(const uint8_t* data, size_t len, std::vector<uint8_t>& out
     out.clear();
     if (data == nullptr || len < 2) return false;
     if ((data[0] & 0x03) != RNS_PTYPE_LINK_REQ) return false;
-    return packet_hash_preimage(data, len, out);
+    uint8_t header_type = (uint8_t)((data[0] & 0x40) >> 6);
+    // [flags][hops]([transport_id:16])[dest:16][context:1][data...]
+    size_t start    = (header_type == 1) ? (2 + RNS_DST_LEN) : 2;
+    size_t data_off = start + RNS_DST_LEN + 1;
+    if (len < data_off + RNS_LINK_ECPUBSIZE) return false;
+    // Reticulum (Link.link_id_from_lr_packet) hashes only the 64 key bytes:
+    // anything after them (link MTU signalling) is not part of the link id.
+    out.push_back((uint8_t)(data[0] & 0x0F));
+    out.insert(out.end(), data + start, data + data_off + RNS_LINK_ECPUBSIZE);
+    return true;
 }
 
 bool extract_path_request_target(const uint8_t* data, size_t len,

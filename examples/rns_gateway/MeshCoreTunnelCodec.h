@@ -129,16 +129,25 @@ bool extract_rns_token(const uint8_t* data, size_t len, uint8_t out[RNS_DST_LEN]
 
 // Build the SHA-256 preimage of an RNS packet's hash — [data[0] & 0x0F] +
 // (bytes after the first address for two-byte headers, else after the fixed
-// header). Truncated to RNS_DST_LEN, this is the address a delivery PROOF for
-// the packet carries, so a transport that pre-binds it can route the proof
-// unicast instead of broadcasting it. Same preimage rule as link_id_preimage
-// (a link_id IS the packet hash of the LINK_REQUEST), without the type gate.
+// header), through the end of the packet. Truncated to RNS_DST_LEN, this is
+// the address a delivery PROOF for the packet carries, so a transport that
+// pre-binds it can route the proof unicast instead of broadcasting it. NOT the
+// link id of a LINK_REQUEST when the request carries bytes after its keys —
+// use link_id_preimage for that.
 bool packet_hash_preimage(const uint8_t* data, size_t len, std::vector<uint8_t>& out);
 
+// Size of the key material in a LINK_REQUEST's data field (Link.ECPUBSIZE:
+// 32-byte X25519 + 32-byte Ed25519 public keys).
+constexpr size_t RNS_LINK_ECPUBSIZE = 64;
+
 // Build the SHA-256 preimage for a LINK_REQUEST link_id:
-//   [ data[0] & 0x0F ] + (bytes after the destination address(es))
-// Caller hashes it (SHA-256) and takes the first 16 bytes. Returns false if the
-// packet is not a LINK_REQUEST or is too short. Mirrors _link_id_from_lr_packet.
+//   [ data[0] & 0x0F ] + dest:16 + context:1 + first 64 data bytes
+// i.e. the packet-hash preimage cut off RNS_LINK_ECPUBSIZE bytes after the
+// context byte. Bytes after the keys (the 3 link-MTU signalling bytes current
+// Reticulum appends) are dropped, as Reticulum does, so the id is the same
+// with or without them. Caller hashes it (SHA-256) and takes the first 16
+// bytes. Returns false if the packet is not a LINK_REQUEST or carries fewer
+// than 64 data bytes. Mirrors RNS Link.link_id_from_lr_packet.
 bool link_id_preimage(const uint8_t* data, size_t len, std::vector<uint8_t>& out);
 
 // True if the packet MUST go on the shared channel (ANNOUNCE, or DATA+PLAIN

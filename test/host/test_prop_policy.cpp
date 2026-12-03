@@ -111,9 +111,20 @@ static void test_link_lifecycle() {
 
     // LINK_REQ to the prop destination: allowed, preimage handed back.
     auto lr_ok = pkt(RNS_PTYPE_LINK_REQ, RNS_DTYPE_SINGLE, PROP_DEST);
+    // pkt() carries 8 payload bytes (context + 7): too short to hold the 64
+    // key bytes, so the request passes but no link id can be derived.
+    auto d_short = pol.check_outgoing(lr_ok.data(), lr_ok.size());
+    CHECK(d_short.verdict == PropPolicy::ALLOW, "short link-req to prop allowed");
+    CHECK(d_short.link_preimage.empty(), "short link-req yields no preimage");
+    // Realistic shape: context + 64 key bytes + 3 link-MTU signalling bytes.
+    lr_ok.resize(2 + RNS_DST_LEN);
+    lr_ok.push_back(0x00);
+    for (int i = 0; i < 64; ++i) lr_ok.push_back((uint8_t)i);
+    lr_ok.push_back(0x20); lr_ok.push_back(0x01); lr_ok.push_back(0xF4);
     auto d_ok = pol.check_outgoing(lr_ok.data(), lr_ok.size());
     CHECK(d_ok.verdict == PropPolicy::ALLOW, "link-req to prop allowed");
-    CHECK(!d_ok.link_preimage.empty(), "allowed link-req yields preimage");
+    CHECK(d_ok.link_preimage.size() == 1 + RNS_DST_LEN + 1 + 64,
+          "allowed link-req yields preimage without signalling bytes");
 
     // Caller hashes the preimage; simulate with a fixed 32-byte digest.
     uint8_t digest[32];
