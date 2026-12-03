@@ -49,6 +49,12 @@ public:
   bool write(const uint8_t* data, size_t len);
 
   uint32_t txDropped() const { return _tx_dropped; }
+  uint32_t rxBytes() const { return _rx_bytes; }
+  uint32_t txBytes() const { return _tx_bytes; }
+  // A phone holds the link, secured or not yet.
+  bool linked() const { return _conn_handle != BLE_CONN_HANDLE_INVALID; }
+  // Negotiated ATT MTU of the current link, 0 when none.
+  uint16_t mtu() const;
 
 private:
   static const uint16_t RX_FIFO_BYTES = 1200;   // one escaped 508 byte packet plus slack
@@ -70,6 +76,7 @@ private:
   size_t   _tx_head = 0, _tx_count = 0;
   uint32_t _tx_retry_at = 0;
   uint32_t _tx_dropped = 0;
+  uint32_t _rx_bytes = 0, _tx_bytes = 0;
 };
 
 #endif // NRF52_PLATFORM

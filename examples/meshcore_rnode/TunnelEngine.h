@@ -140,6 +140,19 @@ public:
     uint32_t air_bytes_total()  const { return _air_bytes_total; }
     uint32_t air_shed()         const { return _air_shed; }
 
+    // Peer i (0-based) for status displays. False past the end.
+    bool peer_info(size_t i, char* name, size_t name_len, bool& can_route,
+                   uint32_t& last_seen_ms) const {
+        if (i >= _peers.size() || name == nullptr || name_len == 0) return false;
+        const Peer& p = _peers[i];
+        size_t n = p.name.size() < name_len - 1 ? p.name.size() : name_len - 1;
+        p.name.copy(name, n);
+        name[n] = 0;
+        can_route = p.can_route;
+        last_seen_ms = p.last_seen_ms;
+        return true;
+    }
+
     static const size_t MAX_PEERS  = 8;
     static const size_t MAX_ROUTES = 64;
     static const size_t MAX_SEEN   = 64;

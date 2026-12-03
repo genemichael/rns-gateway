@@ -118,12 +118,19 @@ bool RNodeBle::takeDisconnect() {
   return true;
 }
 
+uint16_t RNodeBle::mtu() const {
+  if (_conn_handle == BLE_CONN_HANDLE_INVALID) return 0;
+  BLEConnection* conn = Bluefruit.Connection(_conn_handle);
+  return conn ? conn->getMtu() : 0;
+}
+
 size_t RNodeBle::read(uint8_t* buf, size_t max) {
   if (!_secured) return 0;
   int avail = _uart.available();
   if (avail <= 0) return 0;
   if ((size_t)avail > max) avail = (int)max;
   int n = _uart.read(buf, (size_t)avail);
+  if (n > 0) _rx_bytes += (uint32_t)n;
   return n > 0 ? (size_t)n : 0;
 }
 
@@ -158,6 +165,7 @@ void RNodeBle::loop() {
   if (_uart.write(handle, chunk, n) == n) {
     _tx_head = (_tx_head + n) % TX_RING_BYTES;
     _tx_count -= n;
+    _tx_bytes += (uint32_t)n;
     _tx_retry_at = 0;
   } else {
     _tx_retry_at = millis() + 20;                            // SoftDevice buffers full: try again shortly

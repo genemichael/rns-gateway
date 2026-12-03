@@ -46,6 +46,12 @@ public:
 
   uint32_t txDropped() const { return _tx_dropped; }
   uint32_t rxDropped() const { return _rx_dropped; }
+  uint32_t rxBytes() const { return _rx_bytes; }
+  uint32_t txBytes() const { return _tx_bytes; }
+  // A phone holds the link, secured or not yet.
+  bool linked() const { return _conn_id != NO_CONN; }
+  // Negotiated ATT MTU of the current link, 0 when none.
+  uint16_t mtu() const;
 
   // BLESecurityCallbacks
   uint32_t onPassKeyRequest() override;
@@ -93,6 +99,7 @@ private:
   size_t   _tx_head = 0, _tx_count = 0;
   uint32_t _tx_retry_at = 0;
   uint32_t _tx_dropped = 0;
+  uint32_t _rx_bytes = 0, _tx_bytes = 0;
 };
 
 #endif // ESP32

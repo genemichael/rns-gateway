@@ -84,4 +84,8 @@ Add the channel in `platformio.local.ini` the same way, extending
 - Messages that fit one Reticulum packet pass. Anything that needs a resource
   transfer (long messages, attachments) is dropped. The app shows it as failed
   after a while, with no reason. The display's last line shows the drop.
-- The button turns the display on and off.
+- Boards with a display (T096, V4) have five status pages: STATUS, PEERS,
+  TUNNEL, POLICY and BLE. A click wakes the display or goes to the next page;
+  holding the button about a second turns the display off. It sleeps after
+  60 s (`RNODE_DISPLAY_TIMEOUT_S`, 0 = never). A phone pairing wakes it on
+  STATUS so the PIN is shown.

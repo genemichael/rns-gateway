@@ -148,6 +148,12 @@ void RNodeBle::onWrite(BLECharacteristic* c, esp_ble_gatts_cb_param_t* param) {
   portEXIT_CRITICAL(&_rx_mux);
 }
 
+uint16_t RNodeBle::mtu() const {
+  uint16_t conn = _conn_id;
+  if (conn == NO_CONN || _server == nullptr) return 0;
+  return _server->getPeerMTU(conn);
+}
+
 size_t RNodeBle::read(uint8_t* buf, size_t max) {
   if (!_secured) return 0;
   portENTER_CRITICAL(&_rx_mux);
@@ -156,6 +162,7 @@ size_t RNodeBle::read(uint8_t* buf, size_t max) {
   _rx_head = (_rx_head + n) % RX_RING_BYTES;
   _rx_count -= n;
   portEXIT_CRITICAL(&_rx_mux);
+  _rx_bytes += (uint32_t)n;
   return n;
 }
 
@@ -203,6 +210,7 @@ void RNodeBle::loop() {
   if (rc == ESP_OK) {
     _tx_head = (_tx_head + n) % TX_RING_BYTES;
     _tx_count -= n;
+    _tx_bytes += (uint32_t)n;
     _tx_retry_at = 0;
   } else {
     _tx_retry_at = millis() + 20;                      // stack buffers full: try again shortly

@@ -120,7 +120,6 @@ static RNodeBle    ble;
 static char     ble_name[24];
 static uint32_t ble_passkey = 0;
 static uint32_t next_status_ms = 0;
-static uint32_t next_draw_ms = 0;
 static uint32_t dropped_no_app = 0;      // packets from the mesh with no app attached
 static uint32_t send_refused = 0;        // packets the engine would not queue
 
@@ -154,48 +153,9 @@ static uint32_t random32() {
 /* ------------------------------------ display ---------------------------------------- */
 
 #ifdef DISPLAY_CLASS
+#include "RNodeScreen.h"
 static bool display_ok = false;
-
-static void draw() {
-  if (!display_ok || !display.isOn()) return;
-  char tmp[48];
-  display.startFrame();
-  display.setTextSize(1);
-  display.setColor(UIColor::primary_txt);
-
-  display.setCursor(0, 0);
-  display.print(ble_name);
-
-  // Line 2: who is attached. The passkey is shown only while nobody is.
-  display.setCursor(0, 11);
-  if (!ble.connected())        snprintf(tmp, sizeof(tmp), "Pair PIN %06lu", (unsigned long)ble_passkey);
-  else if (!kiss.radio_on())   snprintf(tmp, sizeof(tmp), "App connected");
-  else                         snprintf(tmp, sizeof(tmp), "App online");
-  display.print(tmp);
-
-  // Line 3: the REAL radio settings. The app is told whatever it asked for.
-  display.setCursor(0, 22);
-  snprintf(tmp, sizeof(tmp), "%.3f SF%d BW%.1f", (double)LORA_FREQ, (int)LORA_SF, (double)LORA_BW);
-  display.print(tmp);
-
-  display.setCursor(0, 33);
-  if (!the_mesh.channelJoined()) snprintf(tmp, sizeof(tmp), "NO CHANNEL KEY");
-  else snprintf(tmp, sizeof(tmp), "peers %u  q %u", (unsigned)engine->peer_count(), (unsigned)engine->outq_depth());
-  display.print(tmp);
-
-  display.setCursor(0, 44);
-  snprintf(tmp, sizeof(tmp), "tx %lu rx %lu", (unsigned long)engine->tx_packets(), (unsigned long)engine->rx_packets());
-  display.print(tmp);
-
-  // Last line: the only feedback a dropped packet ever gets.
-  display.setCursor(0, 55);
-  if (policy->dropped_total() == 0) snprintf(tmp, sizeof(tmp), "no drops");
-  else snprintf(tmp, sizeof(tmp), "drop %lu: %s", (unsigned long)policy->dropped_total(),
-                SizePolicy::reason_text(policy->last_drop()));
-  display.print(tmp);
-
-  display.endFrame();
-}
+static RNodeScreen<RNodeBle> screen(display, user_btn);
 #endif
 
 /* ------------------------------------- setup ----------------------------------------- */
@@ -294,6 +254,23 @@ void setup() {
 #endif
   ble.startAdvertising();
 
+#ifdef DISPLAY_CLASS
+  if (display_ok) {
+    RNodeScreen<RNodeBle>::Sources src;
+    src.engine = engine;
+    src.policy = policy;
+    src.kiss   = &kiss;
+    src.ble    = &ble;
+    src.board  = &board;
+    src.ble_name = ble_name;
+    src.passkey  = ble_passkey;
+    src.channel_joined = the_mesh.channelJoined();
+    src.flood = (RNODE_TUNNEL_FLOOD != 0);
+    src.freq = LORA_FREQ; src.bw = LORA_BW; src.sf = LORA_SF;
+    screen.begin(src);
+  }
+#endif
+
   Serial.printf("[rnode] %s  mesh name '%s'  tunnel %s  flood %d  payload %d%s\n",
                 ble_name, the_mesh.nodeName(), the_mesh.channelJoined() ? "on" : "OFF",
                 (int)RNODE_TUNNEL_FLOOD, (int)RNODE_PAYLOAD_SIZE,
@@ -367,14 +344,7 @@ void loop() {
   ble.loop();
 
 #ifdef DISPLAY_CLASS
-  if (user_btn.check() == BUTTON_EVENT_CLICK) {
-    if (display.isOn()) display.turnOff(); else display.turnOn();
-    next_draw_ms = now;
-  }
-  if ((int32_t)(now - next_draw_ms) >= 0) {
-    draw();
-    next_draw_ms = now + 1000;
-  }
+  if (display_ok) screen.loop(now);
 #endif
 
   if ((int32_t)(now - next_status_ms) >= 0) {
