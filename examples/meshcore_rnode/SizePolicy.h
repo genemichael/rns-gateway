@@ -42,7 +42,7 @@ namespace MeshCoreRNode {
 
 // Reticulum packet context values (RNS/Packet.py).
 namespace Ctx {
-static constexpr uint8_t NONE          = 0x00;
+static constexpr uint8_t GENERIC       = 0x00;   // "NONE" in Reticulum; renamed to stay clear of platform macros
 static constexpr uint8_t RESOURCE      = 0x01;   // resource part
 static constexpr uint8_t RESOURCE_ADV  = 0x02;   // resource advertisement
 static constexpr uint8_t RESOURCE_REQ  = 0x03;   // resource part request

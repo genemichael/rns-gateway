@@ -456,3 +456,30 @@ What that run does not show:
 - Bluetooth, phone apps, boards. NOT_EXECUTED.
 
 Still to write for a first firmware: the mesh role (`BaseChatMesh` subclass that joins the channel and implements `TunnelLink`), the BLE byte stream for each platform, the build envs, the screen.
+
+## 13. Third build step: board code for the T096
+
+Written. Compiled by nobody. Run on no board. Every line of it is NOT_EXECUTED.
+
+| File | What |
+|---|---|
+| `examples/meshcore_rnode/RNodeMesh.h/.cpp` | MeshCore side. A small `BaseChatMesh` client: identity, radio, the tunnel channel, `TunnelLink`. One loop, no queues. |
+| `examples/meshcore_rnode/RNodeBleNrf52.h/.cpp` | Bluetooth byte stream on Bluefruit: Nordic UART service, name `RNode MCxxxx`, passkey bonding. |
+| `examples/meshcore_rnode/main.cpp` | Wires app, policy, engine, mesh and display together. |
+| `variants/meshcore_rnode/platformio.ini` | Role section and the env `Heltec_t096_meshcore_rnode`. |
+| `examples/meshcore_rnode/README.md` | Build and use. |
+
+- [RUN] The parity gate passes. The env lives in a new file and extends `[Heltec_t096]`, so no upstream file is touched and the parity script is unchanged.
+- [RUN] PlatformIO parses the config and resolves the new env, with the role's radio flags after the defaults.
+- [RUN] Host tests still pass.
+- [SRC] Bluefruit calls were checked against the library MeshCore pins ([meshcore-dev/Adafruit_nRF52_Arduino](https://github.com/meshcore-dev/Adafruit_nRF52_Arduino) at `d541301`): `BLEUart`, `BLESecurity`, `BLEConnection`.
+
+Choices made, for you to overrule:
+
+- Mesh node name `MCR-xxxx`, Bluetooth name `RNode MCxxxx`. Both suffixes come from the mesh public key, not from a hardware address.
+- A new six digit passkey every boot, shown while no app is attached.
+- The device sends no MeshCore advert. Gateways make it a contact from its `RNSBIND`.
+- It auto-adds no contacts and repeats nothing.
+- The LoRa front-end LNA is on. No prefs file, no CLI.
+- The display stays on. The button toggles it.
+- Not done yet: the 60 s pairing window and fixed passkey for screenless devices, Bluetooth firmware update, the ESP32 (V4) Bluetooth stream.

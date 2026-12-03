@@ -164,15 +164,15 @@ static void test_single_packet_lxmf_passes() {
     SizePolicy s = make();
     const Bytes link = addr(0x50);
     // Largest LXMF message in one link packet: 431 byte link MDU + 19 byte header.
-    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 450), 0),
+    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 450), 0),
           "full single-packet LXMF message over a link passes");
-    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_SINGLE, addr(7), Ctx::NONE, 420), 0),
+    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_SINGLE, addr(7), Ctx::GENERIC, 420), 0),
           "opportunistic LXMF message passes");
     CHECK(out_ok(s, pkt(RNS_PTYPE_PROOF, RNS_DTYPE_LINK, link, Ctx::LRPROOF, 118), 0),
           "link request proof passes");
-    CHECK(out_ok(s, pkt(RNS_PTYPE_PROOF, RNS_DTYPE_SINGLE, addr(8), Ctx::NONE, 83), 0),
+    CHECK(out_ok(s, pkt(RNS_PTYPE_PROOF, RNS_DTYPE_SINGLE, addr(8), Ctx::GENERIC, 83), 0),
           "delivery proof passes");
-    CHECK(out_why(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_GROUP, addr(6), Ctx::NONE, 100), 0) ==
+    CHECK(out_why(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_GROUP, addr(6), Ctx::GENERIC, 100), 0) ==
           SizePolicy::WHY_GROUP, "group data dropped");
 }
 
@@ -180,15 +180,15 @@ static void test_link_budget() {
     SizePolicy s = make();                       // 15000 bytes per 10 minutes
     const Bytes link = addr(0x60);
     const Bytes other = addr(0x70);
-    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 450);
+    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 450);
 
     // 33 x 450 = 14850 fits, the 34th would reach 15300.
     for (int i = 0; i < 33; ++i) CHECK(out_ok(s, msg, 1000), "packet inside the budget passes");
     CHECK(s.link_bytes_used(link.data(), 1000) == 14850, "budget counts packet bytes");
     CHECK(out_why(s, msg, 1000) == SizePolicy::WHY_LINK_BUDGET, "packet over the budget dropped");
-    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 150), 1000),
+    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 150), 1000),
           "a smaller packet that still fits passes");            // 15000 exactly
-    CHECK(out_why(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 20), 1000) ==
+    CHECK(out_why(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 20), 1000) ==
           SizePolicy::WHY_LINK_BUDGET, "budget is exact");
 
     // A link must still be able to stay alive and close.
@@ -200,7 +200,7 @@ static void test_link_budget() {
           "resource cancel passes a spent budget");
 
     // Budgets are per link.
-    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, other, Ctx::NONE, 450), 1000),
+    CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, other, Ctx::GENERIC, 450), 1000),
           "another link has its own budget");
 
     // Rolling: still spent at 9 minutes, free again once the bytes age out.
@@ -211,7 +211,7 @@ static void test_link_budget() {
 static void test_budget_rolls_per_slice() {
     SizePolicy s = make();
     const Bytes link = addr(0x61);
-    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 500);
+    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 500);
     // 10 packets in minute 0, 20 packets in minute 5: 15000 bytes in total.
     for (int i = 0; i < 10; ++i) CHECK(out_ok(s, msg, 10), "minute 0 traffic");
     for (int i = 0; i < 20; ++i) CHECK(out_ok(s, msg, 5 * MIN + 10), "minute 5 traffic");
@@ -236,7 +236,7 @@ static void test_link_request_registers() {
     SizePolicy r = make();
     CHECK(in_ok(r, lr), "incoming link request is delivered");
     CHECK(r.link_count() == 1, "incoming link request registers the link");
-    Bytes reply = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, Bytes(id, id + 16), Ctx::NONE, 300);
+    Bytes reply = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, Bytes(id, id + 16), Ctx::GENERIC, 300);
     CHECK(out_ok(r, reply, 0) && r.link_count() == 1 && r.link_bytes_used(id, 0) == 300,
           "reply on that link is charged to it");
 }
@@ -244,7 +244,7 @@ static void test_link_request_registers() {
 static void test_link_table_bounded() {
     SizePolicy s = make();
     for (int i = 0; i < 40; ++i)
-        CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, addr((uint8_t)(i * 5 + 1)), Ctx::NONE, 100),
+        CHECK(out_ok(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, addr((uint8_t)(i * 5 + 1)), Ctx::GENERIC, 100),
                      (uint32_t)i), "many links pass");
     CHECK(s.link_count() == SizePolicy::MAX_LINKS, "link table is capped");
     // The newest link is still tracked, the oldest was evicted.
@@ -343,7 +343,7 @@ static void test_override() {
     // The override is for rate limits only.
     CHECK(out_why(s, pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, addr(2), Ctx::RESOURCE_ADV, 100), 0) ==
           SizePolicy::WHY_RESOURCE, "override keeps the resource block");
-    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, addr(3), Ctx::NONE, 500);
+    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, addr(3), Ctx::GENERIC, 500);
     for (int i = 0; i < 30; ++i) out_ok(s, msg, 0);
     CHECK(out_why(s, msg, 0) == SizePolicy::WHY_LINK_BUDGET, "override keeps the link budget");
 }
@@ -358,7 +358,7 @@ static void test_clock_wrap() {
     CHECK(out_ok(s, ann, before + 5 * MIN), "limit expires across the wrap");
 
     const Bytes link = addr(0x90);
-    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::NONE, 500);
+    const Bytes msg = pkt(RNS_PTYPE_DATA, RNS_DTYPE_LINK, link, Ctx::GENERIC, 500);
     for (int i = 0; i < 30; ++i) out_ok(s, msg, before);
     CHECK(out_ok(s, msg, before + 11 * MIN), "link budget usable after the wrap");
 }
