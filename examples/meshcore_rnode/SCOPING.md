@@ -516,7 +516,7 @@ Three changes followed. All host tested, none run on a board yet.
 - [SRC] `variants/t1000-e`: nRF52840, LR1110 radio, no display, one button, one LED. Same flash and RAM as the T096.
 - New env `t1000e_meshcore_rnode`. Passkey fixed at 123456. New phones can pair only for 60 s after a button press; the LED blinks meanwhile. Bonded phones reconnect at any time.
 - [SRC] The Bluetooth stack gives no way to refuse a pairing up front with a fixed passkey, so a bond made while pairing is closed is removed and the link dropped. Real RNode firmware treats its own pairing rule the same way.
-- NOT_EXECUTED: not compiled, not flashed. The pairing window in particular needs a bench test with a phone that has never paired.
+- [RUN] Compiled 2026-12-03 in Gene's local session: `t1000e_meshcore_rnode` RAM 31,356 B, flash 271,276 B (33.4%); the `_local` env with the channel key also builds and makes a UF2. NOT_EXECUTED on a board: not flashed. The pairing window in particular needs a bench test with a phone that has never paired.
 - The window exists only in the nRF52 Bluetooth layer. The ESP32 layer does not have it.
 
 ### Review notes on the ESP32 Bluetooth layer, from reading only
