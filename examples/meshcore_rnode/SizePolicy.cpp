@@ -189,6 +189,22 @@ SizePolicy::Decision SizePolicy::check_outgoing(const uint8_t* data, size_t len,
 
     if (p.ptype == RNS_PTYPE_ANNOUNCE) {
         if (_cfg.rate_limits_off) return allow();
+
+        // Answering a path request just heard for this destination: allowed
+        // once per request, and not counted against the hourly cap.
+        for (size_t i = 0; i < _path_resp_pending.size(); ++i) {
+            if (std::memcmp(_path_resp_pending[i].dest, p.dest, RNS_ADDR_LEN) != 0) continue;
+            const bool fresh = _cfg.path_response_bypass_ms != 0 &&
+                (uint32_t)(now_ms - _path_resp_pending[i].last_ms) < _cfg.path_response_bypass_ms;
+            _path_resp_pending.erase(_path_resp_pending.begin() + (long)i);
+            if (fresh) {
+                dest_gate(_announce_dests, p.dest, now_ms, 0);   // restart the destination's interval
+                _path_responses++;
+                return allow();
+            }
+            break;
+        }
+
         // Forget announces older than an hour.
         size_t keep = 0;
         for (size_t i = 0; i < _announce_times.size(); ++i)
@@ -244,7 +260,7 @@ SizePolicy::Decision SizePolicy::check_outgoing(const uint8_t* data, size_t len,
 }
 
 SizePolicy::Decision SizePolicy::check_incoming(const uint8_t* data, size_t len,
-                                                uint32_t /*now_ms*/) {
+                                                uint32_t now_ms) {
     Parsed p;
     Reason pre = precheck(data, len, p);
     if (pre != WHY_OK) return drop(pre);
@@ -252,6 +268,15 @@ SizePolicy::Decision SizePolicy::check_incoming(const uint8_t* data, size_t len,
     // A peer opening a link to the app: learn the link id so the app's
     // replies are counted against that link's budget.
     if (p.ptype == RNS_PTYPE_LINK_REQ) { register_request(data, len); return allow(); }
+
+    // A path request from the mesh: remember what it asks for, so the app's
+    // answer (an announce) is recognised on its way out.
+    if (p.ptype == RNS_PTYPE_DATA && p.dtype == RNS_DTYPE_PLAIN) {
+        uint8_t target[RNS_ADDR_LEN];
+        if (extract_path_request_target(data, len, target))
+            dest_gate(_path_resp_pending, target, now_ms, 0);
+        return allow();
+    }
 
     // Do not show the app a resource it cannot answer: its part requests
     // would be dropped on the way out anyway.

@@ -415,3 +415,44 @@ Choices made while writing, for you to overrule:
 - [RUN] For the same request, the gateway code gives `a04bacbb...` and Reticulum 1.6.2 gives `c4574ed8...`. Without the three bytes both agree.
 - [SRC] The gateway uses that id in two places in `MeshCoreInterface.cpp`: to pre-bind the link for unicast routing, and to register the link with PropPolicy.
 - [GUESS] Effect: for links opened by current Reticulum clients, link packets are not routed unicast, and on the prop-only builds the link's data is dropped. [ND] on real gateways. The new SizePolicy has its own correct function and does not use the gateway's.
+
+## 12. Second build step: tunnel engine, host only
+
+| File | What |
+|---|---|
+| `examples/meshcore_rnode/TunnelEngine.h/.cpp` | The gateway tunnel without Reticulum: fragments, pacing, reassembly, `RNSBIND`, unicast with ACK and channel fallback, hourly air budget. |
+| `test/host/test_tunnel_engine.cpp` | Unit tests against a fake mesh. |
+| `test/host/rnode_pair_sim.cpp`, `test/host/rnode_pair_test.py`, `scripts/run_rnode_pair_test.sh` | Two simulated devices and two real Reticulum instances. |
+
+What changed against the gateway's `MeshCoreInterface`, all [SRC] of the new file:
+
+- Payload 96 bytes. 140 chars of text. Fits behind a node name of at most 18 chars. `TunnelEngine::fits_channel` checks it.
+- Advertises itself as an edge (`E`), not a router.
+- No announce or path request limits in the engine. `SizePolicy` owns them.
+- No saved state. Peers come back through `RNSBIND_REQ` after boot. Routes are relearned from traffic.
+- Tables are binary and capped: 8 peers, 64 routes, 8 partial packets, 64 fragments queued.
+- Packet ids start at a random value. The gateway starts at 0, so a peer could discard the first packets after a quick reboot as repeats. [GUESS] That happens on gateways; not observed.
+- After two lossy copies are merged, the older copy is freed at once.
+- Link ids use the corrected rule.
+
+Added to `SizePolicy`: an announce that answers a path request heard in the last 15 s passes once, outside both announce limits. Same rule as the gateway. Without it a peer that lost its path could not reach the app for up to five minutes. Yours to overrule.
+
+Run and seen, Linux host:
+
+- [RUN] `scripts/run_rnode_host_tests.sh`: three test programs pass.
+- [RUN] `scripts/run_rnode_pair_test.sh`: two real Reticulum 1.6.2 instances, each attached to a simulated device over the RNode protocol, with a simulated mesh between the devices. All six steps passed:
+  1. Path request out, announce back. The announce carried context `0x0B` and went through the path response rule.
+  2. Opportunistic packet of 383 payload bytes (483 on the wire), delivered and proved.
+  3. Link established. The app's own timeout was 13.5 s, as calculated in section 4.
+  4. Link packet of 426 payload bytes (499 on the wire) echoed back.
+  5. A 3000 byte resource: the advertisement was dropped five times (first try plus four retries), Reticulum then failed the resource. No resource reached the far side.
+  6. The link still carried a packet afterwards and closed cleanly.
+- [RUN] In that run the devices found each other by `RNSBIND` and sent 33 fragments unicast with no fallback.
+
+What that run does not show:
+
+- Timing. The simulated mesh has no loss, no repeaters, and fragment gaps of 0.3 s instead of 2.5 s or more. Whether a link comes up inside 13.5 s over real flood LoRa is still [ND].
+- Interop with a real gateway. Both ends were the new engine. The fragment format is the gateway's codec, and the unit tests decode with it, but a gateway was not in the loop. NOT_EXECUTED.
+- Bluetooth, phone apps, boards. NOT_EXECUTED.
+
+Still to write for a first firmware: the mesh role (`BaseChatMesh` subclass that joins the channel and implements `TunnelLink`), the BLE byte stream for each platform, the build envs, the screen.

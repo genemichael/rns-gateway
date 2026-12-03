@@ -297,6 +297,43 @@ static void test_path_request_limit() {
     CHECK(out_ok(s, req(1), 60000), "same target after a minute passes");
 }
 
+static void test_path_response_bypass() {
+    SizePolicy s = make();
+    const Bytes mine = addr(0x01), other = addr(0x21);
+    const Bytes well_known = addr(0xEE);
+    auto ann = [](const Bytes& dst) { return pkt(RNS_PTYPE_ANNOUNCE, RNS_DTYPE_SINGLE, dst, 0, 167); };
+    auto req = [&](const Bytes& target) {
+        Bytes p = pkt(RNS_PTYPE_DATA, RNS_DTYPE_PLAIN, well_known, 0);
+        p.insert(p.end(), target.begin(), target.end());
+        for (int i = 0; i < 16; ++i) p.push_back((uint8_t)i);
+        return p;
+    };
+    CHECK(out_ok(s, ann(mine), 0), "first announce");
+    CHECK(!out_ok(s, ann(mine), MIN), "second announce inside the interval is dropped");
+
+    // A peer asks for the app's destination; the app's answer gets through.
+    CHECK(s.check_incoming(req(mine).data(), req(mine).size(), 2 * MIN).verdict == SizePolicy::ALLOW,
+          "inbound path request delivered");
+    CHECK(out_ok(s, ann(mine), 2 * MIN + 3000), "announce answering a path request passes");
+    CHECK(s.path_responses_allowed() == 1, "path response counted");
+    CHECK(!out_ok(s, ann(mine), 2 * MIN + 4000), "one answer per request");
+
+    // The bypass is for the destination that was asked for, and only briefly.
+    s.check_incoming(req(mine).data(), req(mine).size(), 3 * MIN);
+    CHECK(out_ok(s, ann(other), 3 * MIN + 1000), "other destination uses its own first slot");
+    s.check_incoming(req(other).data(), req(other).size(), 4 * MIN);
+    CHECK(!out_ok(s, ann(other), 4 * MIN + 16000), "answer later than 15 s is not a path response");
+
+    // Path responses do not eat the hourly cap of four.
+    SizePolicy t = make();
+    for (int i = 0; i < 6; ++i) {
+        const uint32_t at = (uint32_t)i * MIN;
+        t.check_incoming(req(mine).data(), req(mine).size(), at);
+        CHECK(out_ok(t, ann(mine), at + 1000), "repeated path responses pass");
+    }
+    CHECK(out_ok(t, ann(addr(0x41)), 6 * MIN), "hourly cap untouched by path responses");
+}
+
 static void test_override() {
     SizePolicy::Config cfg;
     cfg.rate_limits_off = true;
@@ -339,6 +376,7 @@ int main() {
     test_announce_limits();
     test_announce_two_address();
     test_path_request_limit();
+    test_path_response_bypass();
     test_override();
     test_clock_wrap();
     if (g_fail) { std::fprintf(stderr, "test_size_policy: %d failure(s)\n", g_fail); return 1; }

@@ -79,6 +79,14 @@ public:
         // Path requests: one per queried destination per interval.
         uint32_t path_req_per_dest_ms = 60000;
 
+        // A path request heard from the mesh for one of the app's
+        // destinations makes the app answer with an announce. That answer is
+        // let through once, outside both announce limits, if it follows the
+        // request within this time. Without it a peer that lost its path
+        // could not reach the app until the announce interval ran out.
+        // Same rule and number as the gateway. 0 = no bypass.
+        uint32_t path_response_bypass_ms = 15000;
+
         // TEST OVERRIDE. Turns the announce and path-request limits off. The
         // resource block and the link budget stay on. Must never ship: the
         // role sets it only from a build flag in platformio.local.ini.
@@ -120,6 +128,7 @@ public:
     // Per-reason drop counters and the last drop, for the status screen.
     uint32_t dropped(Reason r) const { return (r < WHY_COUNT) ? _dropped[r] : 0; }
     uint32_t dropped_total() const;
+    uint32_t path_responses_allowed() const { return _path_responses; }
     Reason   last_drop() const { return _last_drop; }
 
     size_t   link_count() const { return _links.size(); }
@@ -174,10 +183,12 @@ private:
     uint32_t               _link_seq = 0;
     std::vector<DestEntry> _announce_dests;
     std::vector<DestEntry> _path_req_dests;
+    std::vector<DestEntry> _path_resp_pending;     // targets of path requests heard, with time heard
     std::vector<uint32_t>  _announce_times;        // within the last hour
 
     uint32_t _dropped[WHY_COUNT] = {0};
     Reason   _last_drop = WHY_OK;
+    uint32_t _path_responses = 0;
 };
 
 } // namespace MeshCoreRNode
