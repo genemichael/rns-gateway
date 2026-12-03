@@ -37,6 +37,8 @@
 
 #if defined(NRF52_PLATFORM)
   #include "RNodeBleNrf52.h"
+#elif defined(ESP32)
+  #include "RNodeBleEsp32.h"
 #else
   #error "MeshCore RNode: no Bluetooth byte stream for this platform yet"
 #endif

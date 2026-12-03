@@ -45,6 +45,16 @@ Optional flags for that local env:
 | `RNODE_AIR_BUDGET_KB_H` | 60 | kilobytes on air per hour, 0 = no limit |
 | `RNODE_TEST_NO_RATE_LIMITS` | 0 | 1 lifts announce and path request limits. Bench only. |
 
+## Build for the Heltec V4
+
+Same steps with the V4 env names: `Heltec_v4_meshcore_rnode` (tracked, no
+key) and a `Heltec_v4_meshcore_rnode_local` env in `platformio.local.ini`
+that extends it with the same two channel flags. Bluetooth on the V4 is the
+ESP32 Bluedroid stack (`RNodeBleEsp32.cpp`); it builds, and has not yet run
+on a board.
+
+    pio run -e Heltec_v4_meshcore_rnode_local -t upload
+
 ## Using it
 
 - The display shows the Bluetooth name (`RNode MCxxxx`) and a six digit pairing
