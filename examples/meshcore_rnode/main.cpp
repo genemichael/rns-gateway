@@ -30,6 +30,7 @@
 
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/SimpleMeshTables.h>
+#include <helpers/IdentityStore.h>
 #include <helpers/KeyValueStore.h>
 #include <target.h>
 
@@ -123,8 +124,25 @@ static uint32_t next_draw_ms = 0;
 static uint32_t dropped_no_app = 0;      // packets from the mesh with no app attached
 static uint32_t send_refused = 0;        // packets the engine would not queue
 
+// Bench aid: with RNODE_BOOT_WAIT_SERIAL_MS set, setup waits that long for a
+// USB serial host and logs each step, so a stop during boot is visible.
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+  #define BOOT_STEP(msg) do { Serial.printf("[boot] %lu ms: %s\n", (unsigned long)millis(), msg); Serial.flush(); } while (0)
+#else
+  #define BOOT_STEP(msg) do { } while (0)
+#endif
+
 static void halt() {
-  while (1) ;
+  Serial.println("[rnode] HALTED");
+  while (1) {
+#ifdef PIN_STATUS_LED
+    // Fast blink: setup stopped. Without this a halted board looks switched off.
+    digitalWrite(PIN_STATUS_LED, (millis() / 100) & 1);
+#endif
+    delay(10);
+    static uint32_t next_ms = 0;
+    if ((int32_t)(millis() - next_ms) >= 0) { Serial.println("[rnode] HALTED"); next_ms = millis() + 5000; }
+  }
 }
 
 static uint32_t random32() {
@@ -184,8 +202,13 @@ static void draw() {
 
 void setup() {
   Serial.begin(115200);
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+  { uint32_t t0 = millis(); while (!Serial && (millis() - t0) < (uint32_t)RNODE_BOOT_WAIT_SERIAL_MS) delay(10); }
+#endif
+  BOOT_STEP("serial up");
 
   board.begin();
+  BOOT_STEP("board up");
 
 #ifdef DISPLAY_CLASS
   display_ok = display.begin();
@@ -199,17 +222,41 @@ void setup() {
   user_btn.begin();
 #endif
 
-  if (!radio_init()) { halt(); }
+  BOOT_STEP("radio init");
+  if (!radio_init()) { Serial.println("[rnode] radio init failed"); halt(); }
+  BOOT_STEP("radio up");
+  BOOT_STEP("rng seed");
   fast_rng.begin(radio_driver.getRngSeed());
+  BOOT_STEP("rng seeded");
 
 #if defined(NRF52_PLATFORM)
+  BOOT_STEP("filesystem mount");
   InternalFS.begin();
+  BOOT_STEP("filesystem mounted");
+  // A board that ran other firmware before (seen: a T1000-E that was an RNode)
+  // can hold a filesystem this code reads but never finishes writing to: the
+  // first identity save then does not return and the device hangs on every
+  // boot, leaving an empty identity file behind each time. Without a readable
+  // identity of ours on it, nothing on it is ours, so start from an empty
+  // filesystem. A board whose identity loads is never touched.
+  bool have_identity = false;
+  {
+    mesh::LocalIdentity probe;
+    IdentityStore probe_store(InternalFS, "");
+    have_identity = probe_store.load("_main", probe);
+  }
+  if (!have_identity) {
+    Serial.println("[rnode] no readable identity on flash: formatting the filesystem for first use");
+    InternalFS.format();
+    BOOT_STEP("filesystem formatted");
+  }
   the_mesh.begin(InternalFS);
 #elif defined(ESP32)
   SPIFFS.begin(true);
   the_mesh.begin(SPIFFS);
 #endif
   board.attachDynamicPrefs(&board_prefs);
+  BOOT_STEP("mesh up");
 
   SizePolicy::Config pcfg;                   // Gene's numbers are the defaults
   pcfg.rate_limits_off = (RNODE_TEST_NO_RATE_LIMITS != 0);
@@ -240,6 +287,7 @@ void setup() {
 #else
   ble_passkey = 100000UL + (random32() % 900000UL);
 #endif
+  BOOT_STEP("bluetooth init");
   ble.begin(ble_name, ble_passkey);
 #if defined(RNODE_BLE_FIXED_PIN) && defined(NRF52_PLATFORM)
   ble.setPairingAllowed(false);              // opens on a button press, see loop()
@@ -252,6 +300,7 @@ void setup() {
                 RNODE_TEST_NO_RATE_LIMITS ? "  ** TEST BUILD: rate limits off **" : "");
 
   board.onBootComplete();
+  BOOT_STEP("setup done");
 }
 
 /* -------------------------------------- loop ----------------------------------------- */

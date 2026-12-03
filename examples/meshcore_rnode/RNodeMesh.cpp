@@ -34,15 +34,27 @@ void RNodeMesh::begin(FILESYSTEM& fs) {
   IdentityStore store(fs, "/identity");
   store.begin();
 #endif
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+  Serial.println("[boot] identity load"); Serial.flush();
+#endif
   if (!store.load("_main", self_id)) {
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+    Serial.println("[boot] no identity, creating one from radio noise"); Serial.flush();
+#endif
     self_id = radio_new_identity();
     int count = 0;
     while (count < 10 && (self_id.pub_key[0] == 0x00 || self_id.pub_key[0] == 0xFF)) {   // reserved id hashes
       self_id = radio_new_identity();
       count++;
     }
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+    Serial.println("[boot] identity generated, saving"); Serial.flush();
+#endif
     store.save("_main", self_id);
   }
+#ifdef RNODE_BOOT_WAIT_SERIAL_MS
+  Serial.println("[boot] identity ready"); Serial.flush();
+#endif
 
   mesh::Utils::toHex(_self_pubkey_hex, self_id.pub_key, PUB_KEY_SIZE);
   for (char* p = _self_pubkey_hex; *p; p++) *p = tolower(*p);

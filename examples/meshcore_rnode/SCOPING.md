@@ -524,3 +524,14 @@ Three changes followed. All host tested, none run on a board yet.
 1. [GUESS] After the V4 reboots, a bonded phone may not switch notifications on again, and the send loop waits for that switch. The device would then stay silent. Test: pair, power-cycle the V4, reconnect without pairing again.
 2. [GUESS] Under load, notifications queued before congestion is reported can be dropped lower down, which tears the byte stream. Safer: wait for the stack's confirm event before sending the next one.
 3. A small race when a new phone connects before the main loop has handled the last disconnect.
+
+### T1000-E first flash: hang on the first identity save (2026-12-03)
+
+- [RUN] Flashed over the RNode firmware it ran before. The device enumerated on USB, printed nothing, LED dark, on every boot.
+- [RUN] Boot-step logging (`RNODE_BOOT_WAIT_SERIAL_MS`, local ini only) showed the stop: `identity generated, saving`, then nothing. Radio, seed and filesystem mount were fine. Loading the missing identity took a full second.
+- Cause: the flash filesystem the old firmware left behind is readable but a write to it never returns. Each hung save also leaves an empty `/_main.id`, so a check for the file alone is not enough.
+- Fix: after mounting, `main.cpp` tries to load the identity; if it does not load, the filesystem is formatted before first use. A board whose identity loads is never touched. This also drops the old firmware's Bluetooth bonds.
+- [RUN] After the fix: formatted, identity `MCR-7c7c`, tunnel channel joined, `RNode MC7C7C` advertising, two tunnel peers learned within 43 s, status lines every 30 s.
+- `halt()` now prints `HALTED` every 5 s and blinks the status LED fast, so a stopped device no longer looks switched off.
+- NOT_EXECUTED: the pairing window with a phone.
+
